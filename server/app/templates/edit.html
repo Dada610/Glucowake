@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% block title %}GlucoWake — {{ "Edit" if m else "Add person" }}{% endblock %}
+{% block body %}
+<header class="top">
+  <div class="brand">{{ "Edit " ~ m.name if m else "Add person" }}<small>GlucoWake</small></div>
+  {% if m %}<a class="btn small" href="{{ '/p/' ~ m.token if personal else '/monitors/' ~ m.id }}">Cancel</a>{% else %}<a class="btn small" href="/">Cancel</a>{% endif %}
+</header>
+
+{% if errors %}<ul class="errors">{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+
+<form method="post" action="{{ action }}" autocomplete="off">
+  <div class="section" style="margin-top:0">Person</div>
+  <div class="card">
+    <label class="f" for="name">Name (used in the call: “Sara is low”)</label>
+    <input id="name" type="text" name="name" value="{{ v.name }}" maxlength="60" required>
+  </div>
+
+  <div class="section">Dexcom account</div>
+  <div class="card">
+    <p class="small muted" style="margin:0">The Dexcom account of the person wearing the sensor — not a Follow account. Dexcom Share must be on, with at least one follower.</p>
+    <label class="f" for="du">Username, email, or phone</label>
+    <input id="du" type="text" name="dex_user" value="{{ v.dex_user }}" autocapitalize="off" autocorrect="off" spellcheck="false" required>
+    <label class="f" for="dp">Password</label>
+    <input id="dp" type="password" name="dex_pass" autocomplete="new-password" placeholder="{{ 'Leave blank to keep the current password' if m else '' }}">
+    <label class="f">Account region</label>
+    <div class="seg">
+      {% for r in REGIONS %}<label><input type="radio" name="region" value="{{ loop.index0 }}" {{ "checked" if v.region == loop.index0 }}><span>{{ ["US", "Outside US", "Japan"][loop.index0] }}</span></label>{% endfor %}
+    </div>
+  </div>
+
+  <div class="section">Who gets called</div>
+  <div class="card">
+    <label class="f" for="ph" style="margin-top:0">Phone numbers, one per line</label>
+    <textarea id="ph" name="phones" placeholder="+1 502 555 0123" required>{{ v.phones }}</textarea>
+    <p class="tiny muted" style="margin-bottom:0">US numbers can be typed without +1. Everyone on the list is called at the same time; the first person to press 1 stops all calls.</p>
+    <label class="f" for="ci">Call again every (min) until someone presses 1</label>
+    <input id="ci" type="number" name="call_interval" min="1" max="10" value="{{ v.call_interval }}">
+  </div>
+
+  <div class="section">Alarms</div>
+  <div class="card">
+    <label class="f" style="margin-top:0">Units</label>
+    <div class="seg">
+      <label><input type="radio" name="units" value="0" {{ "checked" if v.units == 0 }}><span>mg/dL</span></label>
+      <label><input type="radio" name="units" value="1" {{ "checked" if v.units == 1 }}><span>mmol/L</span></label>
+    </div>
+    <div class="two">
+      <div><label class="f" for="lo">Low alarm below</label><input id="lo" type="text" inputmode="decimal" name="low" value="{{ v.low }}"></div>
+      <div><label class="f" for="lr">Repeat after (min)</label><input id="lr" type="number" name="low_repeat" min="5" max="120" value="{{ v.low_repeat }}"></div>
+    </div>
+    <p class="tiny muted">Below 55 mg/dL (3.1 mmol/L) it calls right away, even during the repeat wait.</p>
+    <hr>
+    <div class="toggle"><div class="grow"><div style="font-weight:600">High alarm</div><div class="tiny muted">Also call when glucose goes high</div></div>
+      <label class="switch"><input type="checkbox" name="high_enabled" {{ "checked" if v.high_enabled }}><i></i></label></div>
+    <div class="two">
+      <div><label class="f" for="hi" style="margin-top:0">High alarm above</label><input id="hi" type="text" inputmode="decimal" name="high" value="{{ v.high }}"></div>
+      <div><label class="f" for="hr" style="margin-top:0">Repeat after (min)</label><input id="hr" type="number" name="high_repeat" min="15" max="240" value="{{ v.high_repeat }}"></div>
+    </div>
+    <hr>
+    <div class="toggle"><div class="grow"><div style="font-weight:600">No-data alarm</div><div class="tiny muted">Call if readings stop (sensor, phone, or internet issue)</div></div>
+      <label class="switch"><input type="checkbox" name="nodata_enabled" {{ "checked" if v.nodata_enabled }}><i></i></label></div>
+    <label class="f" for="nd" style="margin-top:0">After no new reading for (min)</label>
+    <input id="nd" type="number" name="nodata_min" min="15" max="240" value="{{ v.nodata_min }}">
+  </div>
+
+  <div style="margin-top:20px"><button class="btn primary" type="submit">{{ "Save" if m else "Add & start monitoring" }}</button></div>
+  <p class="tiny muted" style="text-align:center">Saving checks the Dexcom sign-in first.</p>
+</form>
+{% endblock %}

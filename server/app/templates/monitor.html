@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block title %}GlucoWake — {{ m.name }}{% endblock %}
+{% block body %}
+{% set s = status_of(m) %}
+<meta http-equiv="refresh" content="60">
+<header class="top">
+  <div class="brand">{{ m.name }}<small>GlucoWake</small></div>
+  {% if not personal %}<a class="btn small" href="/">All people</a>{% endif %}
+</header>
+
+<div class="card">
+  <div class="row"><div class="kicker grow">Latest reading</div><span class="pill {{ s.pill[1] }}">● {{ s.pill[0] }}</span></div>
+  <div style="margin-top:12px"><span class="big {{ s.color }}">{{ s.value }}</span><span class="unit">{{ s.unit }} {{ s.arrow }}</span></div>
+  <div class="muted small" style="margin-top:6px">{{ s.ago }} · calls below {{ fmt(m, m.low) }}{% if m.high_enabled %} and above {{ fmt(m, m.high) }}{% endif %} {{ s.unit }}</div>
+  {% if m.last_error %}<div class="small" style="color:var(--amber);margin-top:10px">{{ m.last_error }}</div>{% endif %}
+  {% if s.alert %}<div class="small" style="color:#FCA5A5;margin-top:10px">Calling now (round {{ s.alert.rounds }}). Answer and press 1 to stop.</div>{% endif %}
+</div>
+
+<div class="btns">
+  <form method="post" action="{{ base }}/test"><button class="btn" type="submit">📞 Test call</button></form>
+  <form method="post" action="{{ base }}/toggle"><button class="btn" type="submit">{{ "Pause" if m.enabled else "Resume" }}</button></form>
+</div>
+
+<div class="section">Settings</div>
+<div class="card">
+  <div class="row"><div class="grow"><div style="font-weight:600">Dexcom account</div><div class="small muted">{{ m.dex_user[:2] }}••••{{ m.dex_user[m.dex_user.find('@'):] if '@' in m.dex_user else '' }} · {{ REGIONS[m.region] }}</div></div></div>
+  <hr>
+  <div class="row"><div class="grow"><div style="font-weight:600">Calls go to</div><div class="small muted">{{ phones(m)|join(", ") or "No phones set" }}</div></div></div>
+  <hr>
+  <div class="small muted">
+    Low: below {{ fmt(m, m.low) }} · repeat after {{ m.low_repeat }} min<br>
+    High: {% if m.high_enabled %}above {{ fmt(m, m.high) }} · repeat after {{ m.high_repeat }} min{% else %}off{% endif %}<br>
+    No data: {% if m.nodata_enabled %}after {{ m.nodata_min }} min{% else %}off{% endif %} · calls every {{ m.call_interval }} min until someone presses 1
+  </div>
+  <div style="margin-top:14px"><a class="btn" href="{{ base }}/edit">Edit settings</a></div>
+</div>
+
+{% if share_url %}
+<div class="section">Personal link</div>
+<div class="card">
+  <p class="small muted" style="margin-top:0">Send this private link to the person so they can see their status and change their own settings — no password needed. Anyone with the link can see it, so share it only with them.</p>
+  <div class="copy">{{ share_url }}</div>
+  <form method="post" action="{{ base }}/newlink" style="margin-top:8px"><button class="btn link" type="submit">Replace link (old one stops working)</button></form>
+</div>
+{% endif %}
+
+<div class="section">Activity</div>
+<div class="card log">
+  {% for e in events %}<div><span class="muted">{{ ago(e.ts) }}</span> — {{ e.text }}</div>{% else %}<div class="muted">Nothing yet.</div>{% endfor %}
+</div>
+
+<div class="section">Danger zone</div>
+<div class="card">
+  <form method="post" action="{{ base }}/delete" onsubmit="return confirm('Delete {{ m.name }} and their stored Dexcom login? This cannot be undone.')">
+    <button class="btn danger" type="submit">Delete {{ "my data" if personal else "this person" }}</button>
+  </form>
+</div>
+{% endblock %}

@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block body %}
+<header class="top"><div class="brand">GlucoWake<small>Phone-call alarms for Dexcom CGM</small></div></header>
+<div class="card">
+  {% if error %}<div class="errors">{{ error }}</div>{% endif %}
+  <form method="post" action="/login">
+    <label class="f" for="pw">Admin password</label>
+    <input id="pw" type="password" name="password" autocomplete="current-password" autofocus required>
+    <div style="margin-top:18px"><button class="btn primary" type="submit">Sign in</button></div>
+  </form>
+</div>
+{% endblock %}

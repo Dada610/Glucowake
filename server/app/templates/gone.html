@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block body %}
+<header class="top"><div class="brand">GlucoWake<small>Phone-call alarms for Dexcom CGM</small></div></header>
+<div class="card">
+  {% if deleted %}
+  <p style="margin:0">Your data and stored Dexcom login were deleted. You won't get any more calls.</p>
+  {% else %}
+  <p style="margin:0">This link isn't valid anymore. Ask the person who set up GlucoWake for a new one.</p>
+  {% endif %}
+</div>
+{% endblock %}

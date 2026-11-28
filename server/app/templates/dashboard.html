@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}GlucoWake — People{% endblock %}
+{% block body %}
+<meta http-equiv="refresh" content="60">
+<header class="top">
+  <div class="brand">GlucoWake<small>Phone-call alarms for Dexcom CGM</small></div>
+  <form class="inline" method="post" action="/logout"><button class="btn small" type="submit">Sign out</button></form>
+</header>
+
+<div class="section">People</div>
+<div class="card list">
+  {% for m in monitors %}{% set s = status_of(m) %}
+  <a class="item" href="/monitors/{{ m.id }}">
+    <div class="grow">
+      <div style="font-weight:600">{{ m.name }}</div>
+      <div class="tiny muted">{{ s.ago }} · <span class="pill {{ s.pill[1] }}" style="padding:2px 8px">{{ s.pill[0] }}</span></div>
+    </div>
+    <div class="val {{ s.color }}">{{ s.value }}<span class="tiny muted"> {{ s.arrow }}</span></div>
+  </a>
+  {% else %}
+  <p class="muted" style="margin:6px 0">No one yet. Add the first person to start monitoring.</p>
+  {% endfor %}
+</div>
+<div style="margin-top:16px"><a class="btn primary" href="/monitors/new">+ Add person</a></div>
+{% endblock %}
