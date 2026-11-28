@@ -29,7 +29,7 @@ Each person or family runs **their own copy**. Your data and your Dexcom login s
 
 ### Deploy in one click
 
-[![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/new/template/REPLACE_WITH_TEMPLATE_CODE?utm_medium=integration&utm_source=button&utm_campaign=glucowake)
+[![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/deploy/YBEo0K?referralCode=nnM95I&utm_medium=integration&utm_source=template&utm_campaign=generic)
 
 1. **Twilio:** sign up, upgrade the account (the trial can only call verified numbers), and buy a phone number with **Voice**. Copy your **Account SID**, **Auth Token**, and the number.
 2. **Click the button above.** Railway asks for:

@@ -29,7 +29,7 @@ Release by pushing a tag: `git tag v1.4 && git push origin v1.4`. The **Android*
      - `ADMIN_PASSWORD` = `${{secret(20)}}` (generated per deploy)
      - `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER`: leave empty, required, each with a short description
 4. **Create**, then **Publish** with a description and the disclaimer link.
-5. Copy the template code from its URL (`railway.com/new/template/XXXX`) and replace `REPLACE_WITH_TEMPLATE_CODE` in the main `README.md`.
+5. Copy the template URL from **Share** and use it for the button in the main `README.md`. (Done: `railway.com/deploy/YBEo0K`.)
 6. Test it: deploy from the button with a fresh Railway account, then add a person and place a test call.
 
 ## 4. Before announcing
