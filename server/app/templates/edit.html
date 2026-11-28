@@ -28,14 +28,30 @@
     </div>
   </div>
 
-  <div class="section">Who gets called</div>
+  <div class="section">Who gets alerted</div>
+  {% if pushover_on() %}
   <div class="card">
-    <label class="f" for="ph" style="margin-top:0">Phone numbers, one per line</label>
-    <textarea id="ph" name="phones" placeholder="+1 502 555 0123" required>{{ v.phones }}</textarea>
-    <p class="tiny muted" style="margin-bottom:0">US numbers can be typed without +1. Everyone on the list is called at the same time; the first person to press 1 stops all calls.</p>
+    <div style="font-weight:600">📱 Pushover alerts <span class="tiny muted">(recommended)</span></div>
+    <p class="small muted" style="margin:6px 0 0">A loud alarm on the phone that repeats every minute until someone taps <b>Acknowledge</b>. On iPhone it can ring through silent mode and Do Not Disturb.</p>
+    <ol class="small muted" style="padding-left:18px;margin:10px 0 0">
+      <li>Install <b>Pushover</b> from the App Store or Google Play and create an account.</li>
+      <li>iPhone: in Pushover → Settings, turn on <b>Critical Alerts</b> for emergency priority.</li>
+      <li>Copy <b>Your User Key</b> from the top of pushover.net (or the app's settings) and paste it below.</li>
+    </ol>
+    <label class="f" for="pk">Pushover user keys, one per person</label>
+    <textarea id="pk" name="pushover_keys" placeholder="uQiRzpo4DXghDmr9QzzfQu27cmVRsG" autocapitalize="off" autocorrect="off" spellcheck="false">{{ v.pushover_keys }}</textarea>
+  </div>
+  {% else %}<input type="hidden" name="pushover_keys" value="{{ v.pushover_keys }}">{% endif %}
+  {% if twilio_on() %}
+  <div class="card">
+    <div style="font-weight:600">📞 Phone calls</div>
+    <label class="f" for="ph">Phone numbers, one per line</label>
+    <textarea id="ph" name="phones" placeholder="+1 502 555 0123">{{ v.phones }}</textarea>
+    <p class="tiny muted" style="margin-bottom:0">US numbers can be typed without +1. Everyone is called at the same time; the first person to press 1 stops all alerts.</p>
     <label class="f" for="ci">Call again every (min) until someone presses 1</label>
     <input id="ci" type="number" name="call_interval" min="1" max="10" value="{{ v.call_interval }}">
   </div>
+  {% else %}<input type="hidden" name="phones" value="{{ v.phones }}"><input type="hidden" name="call_interval" value="{{ v.call_interval }}">{% endif %}
 
   <div class="section">Alarms</div>
   <div class="card">

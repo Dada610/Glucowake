@@ -6,7 +6,7 @@ import time
 
 import httpx
 
-from . import config, crypto, db, dexcom, twilio
+from . import config, crypto, db, dexcom, pushover, twilio
 
 log = logging.getLogger("glucowake")
 
@@ -61,6 +61,32 @@ def message_for(m, kind: str) -> str:
         mins = int((now() - (m["last_time"] or m["started_at"])) // MIN)
         return f"Glucose alert. No new readings for {name} in {mins} minutes. Check the sensor and phone. Press 1 to confirm."
     return f"This is a test call from GlucoWake for {name}. Press 1 to confirm it works."
+
+
+def push_text(m, kind: str) -> tuple[str, str]:
+    """Title and body for a Pushover alert."""
+    name = m["name"]
+    v = f"{fmt(m, m['last_value'])} {unit(m)}"
+    arrow = TREND_ARROWS.get(m["last_trend"] or "", "")
+    trend = TREND_WORDS.get(m["last_trend"] or "", "")
+    if kind == "LOW":
+        return f"{name} is LOW: {v} {arrow}".strip(), f"Glucose {v}{', ' + trend if trend else ''}. Tap Acknowledge to stop the alarm."
+    if kind == "HIGH":
+        return f"{name} is HIGH: {v} {arrow}".strip(), f"Glucose {v}{', ' + trend if trend else ''}. Tap Acknowledge to stop the alarm."
+    if kind == "NODATA":
+        mins = int((now() - (m["last_time"] or m["started_at"])) // MIN)
+        return f"No readings for {name}", f"No new glucose reading in {mins} minutes. Check the sensor and phone. Tap Acknowledge to stop."
+    return f"GlucoWake test for {name}", "Tap Acknowledge to confirm alerts reach this device."
+
+
+def channels_text(m) -> str:
+    parts = []
+    if db.phones(m) and config.twilio_enabled():
+        parts.append("calling " + ", ".join(db.phones(m)))
+    keys = db.pushover_keys(m)
+    if keys and pushover.enabled():
+        parts.append(f"Pushover to {len(keys)} account(s)")
+    return " and ".join(parts) or "nobody (no phones or Pushover keys set)"
 
 
 # ---------------------------------------------------------------- polling
@@ -170,15 +196,24 @@ def open_new_alert(m, kind: str) -> int:
     )
     label = {"LOW": "Low", "HIGH": "High", "NODATA": "No data"}[kind]
     val = f" at {fmt(m, m['last_value'])} {unit(m)}" if kind != "NODATA" else ""
-    db.log(m["id"], f"{label} alert started{val}. Calling {', '.join(db.phones(m)) or 'nobody (no phones set)'}.")
+    db.log(m["id"], f"{label} alert started{val}. Alerting: {channels_text(m)}.")
     return aid
+
+
+async def stop_ringing(client: httpx.AsyncClient | None, alert) -> None:
+    """Hangs up calls and stops Pushover repeats for this alert."""
+    if not client:
+        return
+    a = db.one("SELECT * FROM alerts WHERE id = ?", alert["id"]) or alert
+    for sid in json.loads(a["call_sids"] or "[]"):
+        await twilio.end_call(client, sid)
+    for receipt in json.loads(a["push_receipts"] or "[]"):
+        await pushover.cancel(client, receipt)
 
 
 async def close_alert(client: httpx.AsyncClient | None, alert, reason: str) -> None:
     db.update("alerts", alert["id"], closed_at=now(), close_reason=reason)
-    if client:
-        for sid in json.loads(alert["call_sids"] or "[]"):
-            await twilio.end_call(client, sid)
+    await stop_ringing(client, alert)
 
 
 async def check(client: httpx.AsyncClient | None, m) -> None:
@@ -202,31 +237,57 @@ async def check(client: httpx.AsyncClient | None, m) -> None:
 
 # ---------------------------------------------------------------- calling
 
+async def send_pushover(client: httpx.AsyncClient, m, alert, kind: str) -> int:
+    if not pushover.enabled():
+        return 0
+    title, body = push_text(m, kind)
+    cb = f"{config.BASE_URL}/pushover/ack/{alert['token']}"
+    receipts = []
+    for key in db.pushover_keys(m):
+        try:
+            r = await pushover.send(client, key, title, body, cb, expire=300 if kind == "TEST" else 10800)
+            if r:
+                receipts.append(r)
+        except Exception as e:
+            db.log(m["id"], f"Pushover to {key[:5]}… failed: {e}")
+    if receipts:
+        old = json.loads(alert["push_receipts"] or "[]")
+        db.update("alerts", alert["id"], push_receipts=json.dumps((old + receipts)[-20:]))
+    return len(receipts)
+
+
 async def call_round(client: httpx.AsyncClient, m, alert) -> None:
-    phones = db.phones(m)
     rounds = alert["rounds"] + 1
     interval = max(1, m["call_interval"]) * MIN
     if rounds > config.MAX_CALL_ROUNDS:
         db.update("alerts", alert["id"], closed_at=now(), close_reason="gave_up")
+        await stop_ringing(client, alert)
         apply_snooze(m, alert["kind"])
-        db.log(m["id"], f"No one pressed 1 after {config.MAX_CALL_ROUNDS} call rounds. "
-                        f"Pausing, then calling again if it's still happening.")
+        db.log(m["id"], f"No one confirmed after {config.MAX_CALL_ROUNDS} rounds. "
+                        f"Pausing, then alerting again if it's still happening.")
         return
     db.update("alerts", alert["id"], rounds=rounds, next_call_at=now() + interval)
-    if not phones:
-        return
-    gather_url = f"{config.BASE_URL}/twilio/gather/{alert['token']}"
-    twiml = twilio.alert_twiml(message_for(m, alert["kind"]), gather_url)
+
+    # Pushover repeats on its own every 60 s until acknowledged, so send it once per alert.
+    pushed = await send_pushover(client, m, alert, alert["kind"]) if rounds == 1 else 0
+
+    phones = db.phones(m) if config.twilio_enabled() else []
     sids = []
-    for p in phones:
-        try:
-            sids.append(await twilio.place_call(client, p, twiml))
-        except Exception as e:
-            db.log(m["id"], f"Call to {p} failed: {e}")
-    if sids:
-        old = json.loads(alert["call_sids"] or "[]")
-        db.update("alerts", alert["id"], call_sids=json.dumps((old + sids)[-20:]))
-    if rounds == 1 or rounds % 5 == 0:
+    if phones:
+        gather_url = f"{config.BASE_URL}/twilio/gather/{alert['token']}"
+        twiml = twilio.alert_twiml(message_for(m, alert["kind"]), gather_url)
+        for p in phones:
+            try:
+                sids.append(await twilio.place_call(client, p, twiml))
+            except Exception as e:
+                db.log(m["id"], f"Call to {p} failed: {e}")
+        if sids:
+            fresh = db.one("SELECT call_sids FROM alerts WHERE id = ?", alert["id"])
+            old = json.loads(fresh["call_sids"] or "[]")
+            db.update("alerts", alert["id"], call_sids=json.dumps((old + sids)[-20:]))
+    if rounds == 1:
+        db.log(m["id"], f"Round 1: {len(sids)} call(s), {pushed} Pushover alert(s) sent.")
+    elif sids and rounds % 5 == 0:
         db.log(m["id"], f"Call round {rounds} placed to {len(sids)} phone(s).")
 
 
@@ -236,16 +297,18 @@ async def test_call(client: httpx.AsyncClient, m) -> int:
         m["id"], db.new_token(), now(),
     )
     a = db.one("SELECT * FROM alerts WHERE id = ?", aid)
-    twiml = twilio.alert_twiml(message_for(m, "TEST"), f"{config.BASE_URL}/twilio/gather/{a['token']}")
     n = 0
-    for p in db.phones(m):
-        try:
-            await twilio.place_call(client, p, twiml)
-            n += 1
-        except Exception as e:
-            db.log(m["id"], f"Test call to {p} failed: {e}")
-    db.log(m["id"], f"Test call placed to {n} phone(s).")
-    return n
+    if config.twilio_enabled():
+        twiml = twilio.alert_twiml(message_for(m, "TEST"), f"{config.BASE_URL}/twilio/gather/{a['token']}")
+        for p in db.phones(m):
+            try:
+                await twilio.place_call(client, p, twiml)
+                n += 1
+            except Exception as e:
+                db.log(m["id"], f"Test call to {p} failed: {e}")
+    pushed = await send_pushover(client, m, a, "TEST")
+    db.log(m["id"], f"Test sent: {n} call(s), {pushed} Pushover alert(s).")
+    return n + pushed
 
 
 def apply_snooze(m, kind: str) -> None:
@@ -271,12 +334,10 @@ async def acknowledge(client: httpx.AsyncClient | None, alert, by: str) -> None:
     kind = alert["kind"]
     apply_snooze(m, kind)
     if kind != "TEST":
-        db.log(m["id"], f"{kind.title()} alert confirmed by {by}. Calls stopped.")
+        db.log(m["id"], f"{kind.title()} alert confirmed by {by}. Alerts stopped.")
     else:
-        db.log(m["id"], f"Test call confirmed by {by}.")
-    if client:  # hang up the other phones that are still ringing
-        for sid in json.loads(alert["call_sids"] or "[]"):
-            await twilio.end_call(client, sid)
+        db.log(m["id"], f"Test confirmed by {by}.")
+    await stop_ringing(client, alert)  # hang up other phones, stop other Pushover repeats
 
 
 # ---------------------------------------------------------------- loop

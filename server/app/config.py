@@ -24,6 +24,9 @@ TWILIO_ACCOUNT_SID = _env("TWILIO_ACCOUNT_SID")
 TWILIO_AUTH_TOKEN = _env("TWILIO_AUTH_TOKEN")
 TWILIO_FROM_NUMBER = _env("TWILIO_FROM_NUMBER")  # your Twilio number, +1XXXXXXXXXX
 
+# Optional: Pushover application token (create one free at https://pushover.net/apps/build).
+PUSHOVER_APP_TOKEN = _env("PUSHOVER_APP_TOKEN")
+
 DB_PATH = _env("DB_PATH", "/data/glucowake.db")
 
 
@@ -56,12 +59,17 @@ INSECURE_SKIP_TWILIO_SIGNATURE = _env("INSECURE_SKIP_TWILIO_SIGNATURE") == "1"
 MAX_CALL_ROUNDS = int(_env("MAX_CALL_ROUNDS", "30"))
 
 
+def twilio_enabled() -> bool:
+    return bool(TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN and TWILIO_FROM_NUMBER)
+
+
 def missing() -> list[str]:
-    need = {
-        "ADMIN_PASSWORD": ADMIN_PASSWORD,
-        "BASE_URL": BASE_URL,
-        "TWILIO_ACCOUNT_SID": TWILIO_ACCOUNT_SID,
-        "TWILIO_AUTH_TOKEN": TWILIO_AUTH_TOKEN,
-        "TWILIO_FROM_NUMBER": TWILIO_FROM_NUMBER,
-    }
-    return [k for k, v in need.items() if not v]
+    """Settings that must be fixed before alerts can go out."""
+    out = [k for k, v in {"ADMIN_PASSWORD": ADMIN_PASSWORD, "BASE_URL": BASE_URL}.items() if not v]
+    tw = {"TWILIO_ACCOUNT_SID": TWILIO_ACCOUNT_SID, "TWILIO_AUTH_TOKEN": TWILIO_AUTH_TOKEN,
+          "TWILIO_FROM_NUMBER": TWILIO_FROM_NUMBER}
+    if any(tw.values()) and not all(tw.values()):
+        out += [k for k, v in tw.items() if not v]
+    if not any(tw.values()) and not PUSHOVER_APP_TOKEN:
+        out.append("PUSHOVER_APP_TOKEN (or the three TWILIO_ settings)")
+    return out

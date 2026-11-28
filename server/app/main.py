@@ -1,6 +1,7 @@
 """GlucoWake Call — web app + background engine."""
 import asyncio
 import hmac
+import json
 import logging
 import re
 import time
@@ -13,7 +14,7 @@ from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse,
 from fastapi.templating import Jinja2Templates
 from itsdangerous import BadSignature, URLSafeTimedSerializer
 
-from . import config, crypto, db, dexcom, engine, twilio
+from . import config, crypto, db, dexcom, engine, pushover, twilio
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("glucowake")
@@ -66,7 +67,7 @@ def status_of(m) -> dict:
     if not m["enabled"]:
         pill = ("Paused", "muted")
     elif a:
-        pill = ({"LOW": "Calling · Low", "HIGH": "Calling · High", "NODATA": "Calling · No data"}[a["kind"]], "red")
+        pill = ({"LOW": "Alerting · Low", "HIGH": "Alerting · High", "NODATA": "Alerting · No data"}[a["kind"]], "red")
     elif m["auth_failed"] or m["last_error"]:
         pill = ("Needs attention", "amber")
     else:
@@ -83,7 +84,8 @@ def status_of(m) -> dict:
 
 
 TEMPLATES.env.globals.update(ago=ago, status_of=status_of, fmt=engine.fmt, unit=engine.unit,
-                             phones=db.phones, REGIONS=REGIONS)
+                             phones=db.phones, pushover_keys=db.pushover_keys, REGIONS=REGIONS,
+                             twilio_on=config.twilio_enabled, pushover_on=pushover.enabled)
 
 
 def render(request: Request, name: str, **ctx) -> HTMLResponse:
@@ -198,8 +200,16 @@ async def read_form(request: Request, existing=None) -> tuple[dict, list[str]]:
     phone_list, bad = parse_phones(str(f.get("phones", "")))
     if bad:
         errors.append("These phone numbers look wrong: " + ", ".join(bad))
-    if not phone_list:
-        errors.append("Add at least one phone number to call.")
+    keys = list(dict.fromkeys(k.strip() for k in re.split(r"[\s,;]+", str(f.get("pushover_keys", ""))) if k.strip()))
+    bad_keys = [k for k in keys if not pushover.KEY_RE.match(k)]
+    if bad_keys:
+        errors.append("Pushover user keys are 30 letters and numbers. These look wrong: " + ", ".join(bad_keys))
+    if phone_list and not config.twilio_enabled():
+        errors.append("Phone calls aren't set up on this server (no Twilio settings). Remove the phone numbers or use Pushover.")
+    if keys and not pushover.enabled():
+        errors.append("Pushover isn't set up on this server (no PUSHOVER_APP_TOKEN). Remove the keys or use phone calls.")
+    if not phone_list and not keys:
+        errors.append("Add at least one phone number or Pushover user key to alert.")
 
     def clamp(key, lo, hi, default):
         v = _num(f, key)
@@ -210,7 +220,7 @@ async def read_form(request: Request, existing=None) -> tuple[dict, list[str]]:
         low=low_mg or 70, high=high_mg if 120 <= (high_mg or 0) <= 400 else 250, high_enabled=int(high_enabled),
         low_repeat=clamp("low_repeat", 5, 120, 15), high_repeat=clamp("high_repeat", 15, 240, 60),
         nodata_enabled=int(nodata_enabled), nodata_min=clamp("nodata_min", 15, 240, 30),
-        call_interval=clamp("call_interval", 1, 10, 2), phones=phone_list,
+        call_interval=clamp("call_interval", 1, 10, 2), phones=phone_list, pushover_keys=keys,
     )
     if dex_pass:
         fields["_password"] = dex_pass
@@ -224,6 +234,13 @@ async def verify_and_store(request: Request, fields: dict, existing=None) -> tup
     password = fields.pop("_password", None) or (crypto.decrypt(existing["dex_pass_enc"]) if existing else "")
     creds_changed = fields.pop("_creds_changed")
     phones = fields.pop("phones")
+    keys = fields.pop("pushover_keys")
+    known = set(db.pushover_keys(existing)) if existing else set()
+    for k in keys:
+        if k not in known:
+            err = await pushover.validate(request.app.state.http, k)
+            if err:
+                return None, [f"Pushover rejected the user key {k[:5]}…: {err}"]
     session_id = existing["session_id"] if existing else None
     if creds_changed:
         try:
@@ -236,7 +253,7 @@ async def verify_and_store(request: Request, fields: dict, existing=None) -> tup
         except Exception:
             return None, ["Couldn't reach Dexcom right now. Try again in a minute."]
 
-    common = dict(fields, phones=json.dumps(phones), next_poll=0, low_snooze_until=0, low_snoozed_urgent=0,
+    common = dict(fields, phones=json.dumps(phones), pushover_keys=json.dumps(keys), next_poll=0, low_snooze_until=0, low_snoozed_urgent=0,
                   high_snooze_until=0, nodata_snooze_until=0, last_error="")
     if creds_changed:
         common.update(dex_pass_enc=crypto.encrypt(password), session_id=session_id, auth_failed=0,
@@ -254,17 +271,19 @@ async def verify_and_store(request: Request, fields: dict, existing=None) -> tup
 def form_defaults(m=None) -> dict:
     if m is None:
         return dict(name="", dex_user="", region=0, units=0, low="70", high="250", high_enabled=False,
-                    low_repeat=15, high_repeat=60, nodata_enabled=True, nodata_min=30, call_interval=2, phones="")
+                    low_repeat=15, high_repeat=60, nodata_enabled=True, nodata_min=30, call_interval=2, phones="",
+                    pushover_keys="")
     return dict(name=m["name"], dex_user=m["dex_user"], region=m["region"], units=m["units"],
                 low=engine.fmt(m, m["low"]), high=engine.fmt(m, m["high"]), high_enabled=bool(m["high_enabled"]),
                 low_repeat=m["low_repeat"], high_repeat=m["high_repeat"], nodata_enabled=bool(m["nodata_enabled"]),
-                nodata_min=m["nodata_min"], call_interval=m["call_interval"], phones="\n".join(db.phones(m)))
+                nodata_min=m["nodata_min"], call_interval=m["call_interval"], phones="\n".join(db.phones(m)),
+                pushover_keys="\n".join(db.pushover_keys(m)))
 
 
 async def echo_form(request: Request) -> dict:
     f = await request.form()
     d = {k: f.get(k, "") for k in ("name", "dex_user", "region", "units", "low", "high", "low_repeat",
-                                   "high_repeat", "nodata_min", "call_interval", "phones")}
+                                   "high_repeat", "nodata_min", "call_interval", "phones", "pushover_keys")}
     d["region"] = int(d["region"] or 0) if str(d["region"]) in ("0", "1", "2") else 0
     d["units"] = 1 if str(d["units"]) == "1" else 0
     d["high_enabled"] = f.get("high_enabled") == "on"
@@ -477,6 +496,21 @@ async def twilio_gather(request: Request, token: str):
     m = db.monitor(a["monitor_id"])
     return Response(twilio.alert_twiml(engine.message_for(m, a["kind"]) if m else "Press 1 to confirm.", url),
                     media_type="application/xml")
+
+
+@app.post("/pushover/ack/{token}")
+async def pushover_ack(request: Request, token: str):
+    """Pushover calls this when someone taps Acknowledge on an emergency alert."""
+    form = await request.form()
+    a = db.alert_by_token(token)
+    if a is None or str(form.get("acknowledged", "1")) != "1":
+        return PlainTextResponse("ok")
+    receipts = set(json.loads(a["push_receipts"] or "[]"))
+    if form.get("receipt") and receipts and str(form.get("receipt")) not in receipts:
+        return PlainTextResponse("unknown receipt", status_code=403)
+    who = str(form.get("acknowledged_by_device") or "") or "Pushover"
+    await engine.acknowledge(request.app.state.http, a, f"Pushover ({who})")
+    return PlainTextResponse("ok")
 
 
 @app.get("/healthz")

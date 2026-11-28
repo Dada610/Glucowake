@@ -1,13 +1,13 @@
-# GlucoWake Call (server)
+# GlucoWake Server
 
-A small, self-hosted server that **phones you** when someone's Dexcom glucose goes low or high, or when readings stop. It keeps calling until someone answers and presses **1**.
+A small, self-hosted server that alerts you when someone's Dexcom glucose goes low or high, or when readings stop. It uses **Pushover** emergency alarms that repeat every minute until someone taps **Acknowledge** (and can ring through silent mode on iPhone), and/or **phone calls** through Twilio that repeat until someone presses **1**.
 
 > Dosing decisions should not be made based on this device. The user should follow instructions on the continuous glucose monitoring system. This device is not intended to replace self-monitoring practices as advised by a physician. Read [../DISCLAIMER.md](../DISCLAIMER.md) before use.
 
 ## How it works
 1. About every 5 minutes it reads the latest value from **Dexcom Share**, the service behind the Dexcom Follow app. It signs in with the Dexcom account of the person wearing the sensor.
-2. When an alarm condition starts, it calls **every phone on that person's list at the same time**. The call says, for example: *"Glucose alert. Sara is low: 62, falling. Press 1 to confirm."*
-3. If nobody presses 1, it calls again every 2 minutes. When someone presses 1, the other phones are hung up and the alarm waits for its repeat time before calling again.
+2. When an alarm condition starts, it alerts **everyone on that person's list at the same time**: a Pushover emergency alarm (*"Sara is LOW: 62 mg/dL ↓"*) and/or a phone call (*"Glucose alert. Sara is low: 62, falling. Press 1 to confirm."*).
+3. Pushover repeats every minute and calls repeat every 2 minutes until someone acknowledges. Then every other alert is stopped, and the alarm waits for its repeat time before alerting again.
 
 | Alarm | Default | Repeat after someone presses 1 |
 |---|---|---|
@@ -26,7 +26,7 @@ Use the **Deploy on Railway** button in the [main README](../README.md). It sets
 1. **New Project → Deploy from GitHub repo**, pick your fork, and set **Root Directory** to `server`.
 2. **Settings → Networking → Generate Domain.**
 3. **Attach a Volume** mounted at `/data`. It holds the database and the encryption key. Without it, everything is lost on redeploy.
-4. **Variables:** `ADMIN_PASSWORD`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER`.
+4. **Variables:** `ADMIN_PASSWORD`, plus `PUSHOVER_APP_TOKEN` and/or `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER`.
 
 `BASE_URL` is detected from Railway's domain automatically. Set it yourself if you use a custom domain.
 
@@ -35,7 +35,7 @@ Any Docker host works if it:
 - stays always on (no sleeping),
 - keeps `/data` on a persistent disk,
 - runs **exactly one** instance, and
-- is reachable over **https**, so Twilio can send the "pressed 1" callback.
+- is reachable over **https**, so Pushover and Twilio can send the "acknowledged" callback.
 
 Set `BASE_URL` to the public https address.
 
@@ -43,20 +43,27 @@ Set `BASE_URL` to the public https address.
 | Variable | Required | Notes |
 |---|---|---|
 | `ADMIN_PASSWORD` | yes | Dashboard password |
-| `TWILIO_ACCOUNT_SID` / `TWILIO_AUTH_TOKEN` | yes | From the Twilio console |
-| `TWILIO_FROM_NUMBER` | yes | Your Twilio voice number, like `+15025550123` |
+| `PUSHOVER_APP_TOKEN` | one channel required | Pushover application token from pushover.net/apps/build |
+| `TWILIO_ACCOUNT_SID` / `TWILIO_AUTH_TOKEN` | for calls | From the Twilio console |
+| `TWILIO_FROM_NUMBER` | for calls | Your Twilio voice number, like `+15025550123` |
 | `BASE_URL` | on non-Railway hosts | Public https URL, no trailing slash |
 | `ENCRYPTION_KEY` | no | Fernet key for stored passwords. Generated into `/data` if unset. **Never change it later.** |
 | `SESSION_SECRET` | no | Signs the admin cookie. Generated into `/data` if unset. |
 | `DB_PATH` | no | Default `/data/glucowake.db` |
 | `MAX_CALL_ROUNDS` | no | Default `30` |
 
+## Pushover notes
+- Each person who gets alerts installs Pushover and pastes their **User Key** into GlucoWake. One server-wide application token covers everyone.
+- On iPhone, open Pushover → Settings and turn on **Critical Alerts** for emergency priority.
+- Emergency alerts repeat every 60 seconds for up to 3 hours until someone taps **Acknowledge**. When anyone acknowledges, the others stop too.
+- Pricing: a 30-day free trial per platform, then a one-time purchase.
+
 ## Twilio notes
 - **Trial accounts** can only call verified numbers and play a Twilio message first. Upgrade to call anyone.
 - Cost: a local US number is about $1.15/month; US calls are about $0.014/minute; unanswered calls are generally not billed.
 - To reduce "Spam Likely" labels, register your business profile and number in Twilio's **Trust Hub** (SHAKEN/STIR).
 
-## Ring through silent mode
+## Ring through silent mode (calls)
 Save the Twilio number as a contact on each phone that gets calls.
 - **iPhone:** Contacts → contact → Edit → Ringtone → **Emergency Bypass**.
 - **Android:** allow calls from favorite contacts in Do Not Disturb, and mark it as a favorite.

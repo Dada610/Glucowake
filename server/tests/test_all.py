@@ -15,10 +15,11 @@ os.environ.update(
     TWILIO_ACCOUNT_SID="AC123",
     TWILIO_AUTH_TOKEN="authtoken",
     TWILIO_FROM_NUMBER="+15025550000",
+    PUSHOVER_APP_TOKEN="a" * 30,
     DB_PATH=":memory:",
 )
 
-from app import config, crypto, db, dexcom, engine, twilio  # noqa: E402
+from app import config, crypto, db, dexcom, engine, pushover, twilio  # noqa: E402
 
 MIN = 60.0
 
@@ -51,6 +52,22 @@ def env(monkeypatch):
     monkeypatch.setattr(twilio, "place_call", fake_place)
     monkeypatch.setattr(twilio, "end_call", fake_end)
 
+    pushes, cancelled = [], []
+
+    async def fake_push(client, user, title, message, callback, emergency=True, expire=10800):
+        pushes.append(dict(user=user, title=title, message=message, callback=callback, expire=expire))
+        return f"R{len(pushes)}"
+
+    async def fake_cancel(client, receipt):
+        cancelled.append(receipt)
+
+    async def fake_validate(client, user):
+        return None if user != "B" * 30 else "user key is invalid"
+
+    monkeypatch.setattr(pushover, "send", fake_push)
+    monkeypatch.setattr(pushover, "cancel", fake_cancel)
+    monkeypatch.setattr(pushover, "validate", fake_validate)
+
     readings = {"r": None, "fail": None}
 
     async def fake_login(client, u, p, region):
@@ -68,7 +85,8 @@ def env(monkeypatch):
         name="Sara", dex_user="sara@example.com", dex_pass_enc=crypto.encrypt("pw"),
         phones=["+15025551111", "+15025552222"], started_at=clock.t, created_at=clock.t,
     )
-    return dict(clock=clock, calls=calls, ended=ended, readings=readings, mid=mid)
+    return dict(clock=clock, calls=calls, ended=ended, readings=readings, mid=mid,
+                pushes=pushes, cancelled=cancelled)
 
 
 def reading(env, value, trend="Flat", age_min=1):
@@ -202,7 +220,7 @@ def test_gives_up_after_max_rounds(env, monkeypatch):
         env["clock"].adv(2.1)
         reading(env, 60)
     assert len(env["calls"]) == 6  # 3 rounds x 2 phones
-    assert any("No one pressed 1" in e["text"] for e in db.events(env["mid"]))
+    assert any("No one confirmed" in e["text"] for e in db.events(env["mid"]))
     env["clock"].adv(15)
     reading(env, 60)
     tick(env)
@@ -232,6 +250,75 @@ def test_dexcom_parse():
 def test_crypto_roundtrip():
     assert crypto.decrypt(crypto.encrypt("s3cret")) == "s3cret"
     assert crypto.decrypt("garbage") == ""
+
+
+# ------------------------------------------------------------------ pushover
+
+KEY = "u" * 30
+
+
+def test_pushover_sent_once_per_alert_and_cancelled_on_ack(env):
+    db.update("monitors", env["mid"], pushover_keys='["%s"]' % KEY)
+    reading(env, 61, "SingleDown")
+    tick(env)
+    a = open_alert(env)
+    assert len(env["pushes"]) == 1
+    p = env["pushes"][0]
+    assert p["title"].startswith("Sara is LOW: 61") and p["callback"].endswith(a["token"]) and p["expire"] == 10800
+    env["clock"].adv(2.1); reading(env, 61); tick(env)
+    env["clock"].adv(2.1); reading(env, 60); tick(env)
+    assert len(env["pushes"]) == 1  # Pushover repeats by itself; we don't resend
+    assert len(env["calls"]) == 6  # calls still repeat every round
+    asyncio.run(engine.acknowledge(None, open_alert(env), "x"))
+    assert open_alert(env) is None
+
+
+def test_pushover_only_monitor(env, monkeypatch):
+    db.update("monitors", env["mid"], phones="[]", pushover_keys='["%s"]' % KEY)
+    reading(env, 300)
+    db.update("monitors", env["mid"], high_enabled=1)
+    tick(env)
+    assert open_alert(env)["kind"] == "HIGH" and env["calls"] == [] and len(env["pushes"]) == 1
+    assert any("Pushover to 1 account" in e["text"] for e in db.events(env["mid"]))
+
+
+def test_pushover_cancelled_when_resolved(env):
+    from fastapi import FastAPI  # noqa: F401 (ensures app deps import fine)
+    db.update("monitors", env["mid"], pushover_keys='["%s"]' % KEY)
+    reading(env, 60)
+    tick(env)
+
+    class C:  # any truthy client: our fakes ignore it
+        pass
+
+    db.update("monitors", env["mid"], next_poll=0)
+    reading(env, 95)
+    asyncio.run(engine.tick(C()))
+    assert open_alert(env) is None and env["cancelled"] == ["R1"]
+
+
+def test_test_alert_expires_quickly(env):
+    db.update("monitors", env["mid"], pushover_keys='["%s"]' % KEY)
+    asyncio.run(engine.test_call(None, db.monitor(env["mid"])))
+    assert env["pushes"][0]["expire"] == 300 and env["pushes"][0]["title"].startswith("GlucoWake test")
+
+
+def test_migration_adds_columns(tmp_path):
+    import sqlite3
+    p = tmp_path / "old.db"
+    c = sqlite3.connect(p)
+    old_schema = "\n".join(l for l in db.SCHEMA.splitlines()
+                           if "pushover_keys" not in l and "push_receipts" not in l)
+    c.executescript(old_schema)
+    c.execute("INSERT INTO monitors (name, dex_user, dex_pass_enc, token, created_at, started_at) "
+              "VALUES ('Old', 'u', 'x', 'tok-old-xxxxxxxxxxxxxxxxxx', 0, 0)")
+    c.commit()
+    c.close()
+    db.connect(str(p))
+    cols = {r[1] for r in db.conn().execute("PRAGMA table_info(monitors)")}
+    acols = {r[1] for r in db.conn().execute("PRAGMA table_info(alerts)")}
+    assert "pushover_keys" in cols and "push_receipts" in acols
+    assert db.pushover_keys(db.monitors()[0]) == []  # existing rows get the default
 
 
 # ------------------------------------------------------------------ web
@@ -302,6 +389,39 @@ def test_admin_login_and_pages(env, web):
     bad = dict(form, phones="12", low="300")
     r = web.post("/monitors", data=bad)
     assert "Low alarm must be" in r.text and "look wrong" in r.text
+
+
+def test_pushover_ack_webhook(env, web):
+    db.update("monitors", env["mid"], pushover_keys='["%s"]' % KEY)
+    reading(env, 60)
+    tick(env)
+    a = open_alert(env)
+    assert web.post(f"/pushover/ack/{a['token']}", data={"receipt": "nope", "acknowledged": "1"}).status_code == 403
+    assert open_alert(env) is not None
+    r = web.post(f"/pushover/ack/{a['token']}", data={"receipt": "R1", "acknowledged": "1",
+                                                     "acknowledged_by_device": "iphone"})
+    assert r.status_code == 200 and open_alert(env) is None
+    assert "R1" in env["cancelled"] and "CA1" in env["ended"]
+
+
+def test_form_pushover_keys(env, web):
+    r = web.post("/login", data={"password": "admin-pw"}, follow_redirects=False)
+    web.cookies.set("gw_admin", r.cookies["gw_admin"])
+    form = {"name": "Lena", "dex_user": "lena@example.com", "dex_pass": "x", "region": "0", "units": "0",
+            "low": "70", "high": "250", "low_repeat": "15", "high_repeat": "60", "nodata_enabled": "on",
+            "nodata_min": "30", "call_interval": "2", "phones": "", "pushover_keys": KEY}
+    r = web.post("/monitors", data=form, follow_redirects=False)
+    assert r.status_code == 303, r.text
+    lena = [m for m in db.monitors() if m["name"] == "Lena"][0]
+    assert db.pushover_keys(lena) == [KEY] and db.phones(lena) == []
+    r = web.post("/monitors", data=dict(form, name="X", pushover_keys="B" * 30))
+    assert "Pushover rejected" in r.text
+    r = web.post("/monitors", data=dict(form, name="Y", pushover_keys="short"))
+    assert "30 letters" in r.text
+    r = web.post("/monitors", data=dict(form, name="Z", pushover_keys=""))
+    assert "at least one phone number or Pushover" in r.text
+    page = web.get(f"/monitors/{lena['id']}/edit").text
+    assert "Pushover user keys" in page and "Phone numbers" in page
 
 
 def test_personal_link(env, web):

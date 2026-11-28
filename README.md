@@ -6,7 +6,7 @@ Dexcom Follow notifications are easy to sleep through. GlucoWake gives caregiver
 
 | | What it does | Works on |
 |---|---|---|
-| 📞 **GlucoWake Call** (`server/`) | A small server you run yourself. It **phones you** when glucose goes low or high, or when readings stop, and keeps calling every couple of minutes until someone presses **1**. | Any phone: iPhone, Android, landline |
+| 🔔 **GlucoWake Server** (`server/`) | A small server you run yourself. When glucose goes low or high, or readings stop, it sends a **loud Pushover alarm that repeats every minute until you tap Acknowledge** (it can break through silent mode on iPhone), and/or **phones you** until you press 1. | iPhone, Android, landline |
 | 📱 **GlucoWake for Android** (`android/`) | An app that rings like an alarm clock, at full volume and through silent mode, until you tap **Stop**. | Android 12+ |
 
 Both read the same data the Dexcom Follow app uses (Dexcom Share), with the Dexcom account of the person wearing the sensor.
@@ -18,37 +18,42 @@ Both read the same data the Dexcom Follow app uses (Dexcom Share), with the Dexc
 
 ---
 
-## GlucoWake Call — phone-call alarms
+## GlucoWake Server — Pushover alarms and phone calls
 
 Each person or family runs **their own copy**. Your data and your Dexcom login stay on a server you control. Nobody else, including the GlucoWake authors, ever sees them.
 
-### What you need (about $6–8/month total)
+You choose how alerts arrive, per person:
+- **Pushover (easiest, recommended):** an app alarm that repeats every minute until someone taps **Acknowledge**. On iPhone, turn on Pushover's **Critical Alerts** so it rings through silent mode and Do Not Disturb. Pushover is a one-time purchase per platform after a 30-day trial. No phone numbers or monthly call bills.
+- **Phone calls (optional, via Twilio):** a real call that repeats until someone presses 1. Works on any phone, including landlines. About $1.15/month for a number, plus about 1.4¢ per minute of calls.
+
+### What you need
 - A **[Railway](https://railway.com)** account to run the server. The Hobby plan is $5/month and covers it.
-- A **[Twilio](https://www.twilio.com)** account to make the calls. A phone number is about $1.15/month and calls are about 1.4¢/minute. A typical month is under $1 of calls.
 - The **Dexcom username and password of the person wearing the sensor**, with Dexcom Share turned on and at least one follower.
+- **[Pushover](https://pushover.net)** and/or a **[Twilio](https://www.twilio.com)** account.
 
-### Deploy in one click
+### Set up in about 10 minutes
 
-[![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/deploy/YBEo0K?referralCode=nnM95I&utm_medium=integration&utm_source=template&utm_campaign=generic)
+1. **Pushover:**
+   - Install the Pushover app on each phone that should get alarms, and sign up.
+   - On **pushover.net**, choose **Create an Application/API Token**, name it "GlucoWake", and copy the **API Token**. This is your server's token.
+   - Each person also needs their own **User Key**, shown at the top of pushover.net after signing in.
+2. **Deploy:** click the button and paste the token into `PUSHOVER_APP_TOKEN`. The Twilio fields are optional, so leave them empty if you only use Pushover.
 
-1. **Twilio:** sign up, upgrade the account (the trial can only call verified numbers), and buy a phone number with **Voice**. Copy your **Account SID**, **Auth Token**, and the number.
-2. **Click the button above.** Railway asks for:
-   - `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER` (like `+15025550123`)
-   - `ADMIN_PASSWORD` is generated for you. Find it later under the service's **Variables** tab.
-3. When it's deployed, open the service's public URL and sign in with `ADMIN_PASSWORD`.
-4. **+ Add person:** name, Dexcom login, and the phone numbers to call. Then tap **Test call**, answer, and press **1**.
-5. **Make the calls ring through silent mode:** save your Twilio number as a contact named "GlucoWake".
-   - **iPhone:** Contacts → GlucoWake → Edit → Ringtone → turn on **Emergency Bypass**.
-   - **Android:** allow calls from favorite contacts in Do Not Disturb, and mark GlucoWake as a favorite.
+   [![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/deploy/YBEo0K?referralCode=nnM95I&utm_medium=integration&utm_source=template&utm_campaign=generic)
+
+3. **Sign in:** when it's deployed, open the service's public URL and sign in with `ADMIN_PASSWORD`. It's generated for you; find it in the service's **Variables** tab.
+4. **Add the person:** tap **+ Add person** and enter the name, the Dexcom login, and the **Pushover User Keys** (and/or phone numbers) to alert.
+5. **Test:** tap **🔔 Test alert**, then tap **Acknowledge** in Pushover (or answer the call and press 1). The person's Activity list should say "Test confirmed".
+6. **On iPhone:** in Pushover → Settings, turn on **Critical Alerts**. If you use calls, also save the Twilio number as a contact and turn on **Emergency Bypass** under its Ringtone.
 
 Full details, other hosts, and how it works: **[server/README.md](server/README.md)**.
 
 ### How the alarms work
 - Readings are checked about every 5 minutes.
-- **Low** (default below 70 mg/dL): calls every phone on the list at once, repeating every 2 minutes until someone presses 1. Then it waits 15 minutes and calls again if still low. **Below 55 it calls right away**, even during that wait.
+- **Low** (default below 70 mg/dL): alerts everyone on the list at once. Pushover repeats every minute, and calls repeat every 2 minutes, until someone acknowledges. Then it waits 15 minutes and alerts again if still low. **Below 55 it alerts right away**, even during that wait.
 - **High** (optional, default above 250): same, with a 60-minute wait.
 - **No data** (default 30 minutes without a reading): catches a dead phone, lost internet, or sensor issues.
-- If glucose recovers before anyone answers, the calls stop.
+- If glucose recovers before anyone acknowledges, the alerts stop.
 - mg/dL or mmol/L. Several people can be monitored from one server, and each gets a private link to manage their own settings.
 
 ---
@@ -74,9 +79,9 @@ cd android
 ---
 
 ## Privacy
-- **GlucoWake Call:** everything lives on your own Railway server. Dexcom passwords are encrypted at rest. Delete a person or the whole server at any time.
+- **GlucoWake Server:** everything lives on your own Railway server. Dexcom passwords are encrypted at rest. Delete a person or the whole server at any time.
 - **Android app:** everything stays on your phone. No analytics, no tracking, no accounts with us.
-- The only outside services involved are Dexcom (readings) and, for calls, Twilio.
+- The only outside services involved are Dexcom (readings), and Pushover and/or Twilio (alerts).
 
 ## Contributing
 Bug reports and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md). Report security problems privately as described in [SECURITY.md](SECURITY.md).

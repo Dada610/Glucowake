@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS monitors (
     nodata_min INTEGER NOT NULL DEFAULT 30,
     call_interval INTEGER NOT NULL DEFAULT 2,
     phones TEXT NOT NULL DEFAULT '[]',
+    pushover_keys TEXT NOT NULL DEFAULT '[]',
     enabled INTEGER NOT NULL DEFAULT 1,
     token TEXT NOT NULL UNIQUE,
     created_at REAL NOT NULL,
@@ -57,6 +58,7 @@ CREATE TABLE IF NOT EXISTS alerts (
     rounds INTEGER NOT NULL DEFAULT 0,
     next_call_at REAL NOT NULL DEFAULT 0,
     call_sids TEXT NOT NULL DEFAULT '[]',
+    push_receipts TEXT NOT NULL DEFAULT '[]',
     ack_at REAL,
     ack_by TEXT,
     closed_at REAL,
@@ -84,7 +86,22 @@ def connect(path: str | None = None) -> sqlite3.Connection:
         _conn.execute("PRAGMA foreign_keys = ON")
         _conn.execute("PRAGMA journal_mode = WAL")
         _conn.executescript(SCHEMA)
+        _migrate(_conn)
         return _conn
+
+
+MIGRATIONS = [
+    ("monitors", "pushover_keys", "TEXT NOT NULL DEFAULT '[]'"),
+    ("alerts", "push_receipts", "TEXT NOT NULL DEFAULT '[]'"),
+]
+
+
+def _migrate(c: sqlite3.Connection) -> None:
+    """Adds columns introduced after the first release to existing databases."""
+    for table, col, decl in MIGRATIONS:
+        cols = {r[1] for r in c.execute(f"PRAGMA table_info({table})")}
+        if col not in cols:
+            c.execute(f"ALTER TABLE {table} ADD COLUMN {col} {decl}")
 
 
 def conn() -> sqlite3.Connection:
@@ -127,8 +144,9 @@ def create_monitor(**fields) -> int:
     fields.setdefault("token", new_token())
     fields.setdefault("created_at", now)
     fields.setdefault("started_at", now)
-    if isinstance(fields.get("phones"), list):
-        fields["phones"] = json.dumps(fields["phones"])
+    for k in ("phones", "pushover_keys"):
+        if isinstance(fields.get(k), list):
+            fields[k] = json.dumps(fields[k])
     cols = ", ".join(fields)
     marks = ", ".join("?" for _ in fields)
     return run(f"INSERT INTO monitors ({cols}) VALUES ({marks})", *fields.values())
@@ -146,11 +164,20 @@ def monitors() -> list[sqlite3.Row]:
     return q("SELECT * FROM monitors ORDER BY name COLLATE NOCASE")
 
 
-def phones(m: sqlite3.Row) -> list[str]:
+def _jlist(v) -> list[str]:
     try:
-        return list(json.loads(m["phones"] or "[]"))
+        return list(json.loads(v or "[]"))
     except Exception:
         return []
+
+
+def phones(m: sqlite3.Row) -> list[str]:
+    """Phone numbers to call (empty when Twilio isn't configured)."""
+    return _jlist(m["phones"])
+
+
+def pushover_keys(m: sqlite3.Row) -> list[str]:
+    return _jlist(m["pushover_keys"])
 
 
 # ---------------------------------------------------------------- alerts / events
