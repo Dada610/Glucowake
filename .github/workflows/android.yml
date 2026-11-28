@@ -20,7 +20,6 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-      - uses: android-actions/setup-android@v3
       - name: Decode release keystore (if configured)
         env:
           KEYSTORE_BASE64: ${{ secrets.GLUCOWAKE_KEYSTORE_BASE64 }}
