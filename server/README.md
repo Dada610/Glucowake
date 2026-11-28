@@ -24,7 +24,7 @@ Use the **Deploy on Railway** button in the [main README](../README.md). It sets
 
 ### Manual Railway setup
 1. **New Project → Deploy from GitHub repo**, pick your fork, and set **Root Directory** to `server`.
-2. **Settings → Networking → Generate Domain.**
+2. **Settings → Networking → Generate Domain** (target port 8080), and set **Healthcheck Path** to `/healthz`.
 3. **Attach a Volume** mounted at `/data`. It holds the database and the encryption key. Without it, everything is lost on redeploy.
 4. **Variables:** `ADMIN_PASSWORD`, plus `PUSHOVER_APP_TOKEN` and/or `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER`.
 
