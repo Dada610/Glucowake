@@ -53,10 +53,10 @@ Set `BASE_URL` to the public https address.
 | `MAX_CALL_ROUNDS` | no | Default `30` |
 
 ## Pushover notes
-- Each person who gets alerts installs Pushover and pastes their **User Key** into GlucoWake. One server-wide application token covers everyone.
-- On iPhone, open Pushover → Settings and turn on **Critical Alerts** for emergency priority.
-- Emergency alerts repeat every 60 seconds for up to 3 hours until someone taps **Acknowledge**. When anyone acknowledges, the others stop too.
-- Pricing: a 30-day free trial per platform, then a one-time purchase.
+- Pushover uses two codes. The **API Token** (one per server) goes in `PUSHOVER_APP_TOKEN`. Each person's **User Key** goes into GlucoWake when you add or edit a person. The main [README](../README.md#step-2--set-up-pushover) walks through both.
+- On iPhone, open Pushover → Settings and turn on **Critical Alerts** for emergency priority. On Android, allow Pushover to override Do Not Disturb.
+- Alarms use Pushover's emergency priority: they repeat every 60 seconds until someone taps **Acknowledge**, and when anyone acknowledges, the others stop too. Pushover stops repeating after 50 tries, so GlucoWake sends a fresh alarm every 45 minutes while nobody has acknowledged.
+- Pricing: a 30-day free trial, then $4.99 once per platform. Each account can send 10,000 messages a month for free.
 
 ## Twilio notes
 - **Trial accounts** can only call verified numbers and play a Twilio message first. Upgrade to call anyone.

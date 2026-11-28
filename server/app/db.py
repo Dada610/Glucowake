@@ -59,6 +59,7 @@ CREATE TABLE IF NOT EXISTS alerts (
     next_call_at REAL NOT NULL DEFAULT 0,
     call_sids TEXT NOT NULL DEFAULT '[]',
     push_receipts TEXT NOT NULL DEFAULT '[]',
+    push_sent_at REAL NOT NULL DEFAULT 0,
     ack_at REAL,
     ack_by TEXT,
     closed_at REAL,
@@ -93,6 +94,7 @@ def connect(path: str | None = None) -> sqlite3.Connection:
 MIGRATIONS = [
     ("monitors", "pushover_keys", "TEXT NOT NULL DEFAULT '[]'"),
     ("alerts", "push_receipts", "TEXT NOT NULL DEFAULT '[]'"),
+    ("alerts", "push_sent_at", "REAL NOT NULL DEFAULT 0"),
 ]
 
 

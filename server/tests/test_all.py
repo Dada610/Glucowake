@@ -418,6 +418,8 @@ def test_form_pushover_keys(env, web):
     assert "Pushover rejected" in r.text
     r = web.post("/monitors", data=dict(form, name="Y", pushover_keys="short"))
     assert "30 letters" in r.text
+    r = web.post("/monitors", data=dict(form, name="T", pushover_keys=config.PUSHOVER_APP_TOKEN))
+    assert "API Token, not a User Key" in r.text
     r = web.post("/monitors", data=dict(form, name="Z", pushover_keys=""))
     assert "at least one phone number or Pushover" in r.text
     page = web.get(f"/monitors/{lena['id']}/edit").text
@@ -439,3 +441,19 @@ def test_personal_link(env, web):
     assert m2["nodata_enabled"] == 0 and crypto.decrypt(m2["dex_pass_enc"]) == "pw"  # password kept
     r = web.post(f"/p/{m['token']}/delete")
     assert "deleted" in r.text and db.monitor(env["mid"]) is None
+
+
+def test_pushover_resent_before_retries_run_out(env):
+    db.update("monitors", env["mid"], phones="[]", pushover_keys='["%s"]' % KEY, call_interval=2)
+    reading(env, 60)
+    tick(env)
+    assert len(env["pushes"]) == 1
+    for _ in range(22):  # 44 minutes: still within Pushover's own retries
+        env["clock"].adv(2.0); reading(env, 60); tick(env)
+    assert len(env["pushes"]) == 1
+    env["clock"].adv(2.0); reading(env, 60); tick(env)  # 46 minutes
+    assert len(env["pushes"]) == 2
+    assert any("fresh Pushover alarm" in e["text"] for e in db.events(env["mid"]))
+    for _ in range(5):
+        env["clock"].adv(2.0); reading(env, 60); tick(env)
+    assert len(env["pushes"]) == 2  # not resent every round

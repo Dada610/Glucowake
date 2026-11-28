@@ -33,11 +33,15 @@
   <div class="card">
     <div style="font-weight:600">📱 Pushover alerts <span class="tiny muted">(recommended)</span></div>
     <p class="small muted" style="margin:6px 0 0">A loud alarm on the phone that repeats every minute until someone taps <b>Acknowledge</b>. On iPhone it can ring through silent mode and Do Not Disturb.</p>
-    <ol class="small muted" style="padding-left:18px;margin:10px 0 0">
-      <li>Install <b>Pushover</b> from the App Store or Google Play and create an account.</li>
-      <li>iPhone: in Pushover → Settings, turn on <b>Critical Alerts</b> for emergency priority.</li>
-      <li>Copy <b>Your User Key</b> from the top of pushover.net (or the app's settings) and paste it below.</li>
+    <p class="small muted" style="margin:10px 0 0"><b>Each person who should be woken up</b> does this on their own phone:</p>
+    <ol class="small muted" style="padding-left:18px;margin:6px 0 0">
+      <li>Install <b>Pushover Notifications</b> from the App Store or Google Play, open it, and create a free account (30-day trial, then a one-time $4.99).</li>
+      <li>Allow notifications when asked.</li>
+      <li>iPhone: in Pushover → <b>Settings</b>, turn on <b>Critical Alerts</b> for emergency priority and tap <b>Allow</b>. This lets it ring through silent mode and Focus.<br>
+          Android: allow Pushover to <b>override Do Not Disturb</b> in the phone's notification settings.</li>
+      <li>Find <b>Your User Key</b>: sign in at <b>pushover.net</b>, it's at the top right (30 letters and numbers). Send it to whoever manages this page.</li>
     </ol>
+    <p class="tiny muted" style="margin:8px 0 0">Paste <b>User Keys</b> here, one per person. Don't paste the server's API Token here.</p>
     <label class="f" for="pk">Pushover user keys, one per person</label>
     <textarea id="pk" name="pushover_keys" placeholder="uQiRzpo4DXghDmr9QzzfQu27cmVRsG" autocapitalize="off" autocorrect="off" spellcheck="false">{{ v.pushover_keys }}</textarea>
   </div>

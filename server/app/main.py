@@ -204,6 +204,9 @@ async def read_form(request: Request, existing=None) -> tuple[dict, list[str]]:
     bad_keys = [k for k in keys if not pushover.KEY_RE.match(k)]
     if bad_keys:
         errors.append("Pushover user keys are 30 letters and numbers. These look wrong: " + ", ".join(bad_keys))
+    if config.PUSHOVER_APP_TOKEN and config.PUSHOVER_APP_TOKEN in keys:
+        errors.append("That's this server's Pushover API Token, not a User Key. Each person's User Key is shown "
+                      "at the top of pushover.net after they sign in (or in the Pushover app's settings).")
     if phone_list and not config.twilio_enabled():
         errors.append("Phone calls aren't set up on this server (no Twilio settings). Remove the phone numbers or use Pushover.")
     if keys and not pushover.enabled():
@@ -240,7 +243,8 @@ async def verify_and_store(request: Request, fields: dict, existing=None) -> tup
         if k not in known:
             err = await pushover.validate(request.app.state.http, k)
             if err:
-                return None, [f"Pushover rejected the user key {k[:5]}…: {err}"]
+                return None, [f"Pushover rejected the user key {k[:5]}…: {err}. Check that you copied the person's "
+                              "User Key (top of pushover.net after signing in), not an API Token."]
     session_id = existing["session_id"] if existing else None
     if creds_changed:
         try:

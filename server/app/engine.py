@@ -11,6 +11,8 @@ from . import config, crypto, db, dexcom, pushover, twilio
 log = logging.getLogger("glucowake")
 
 MIN = 60.0
+# Pushover stops retrying after 50 retries (~50 min at 60 s), so send a fresh alarm before that.
+PUSH_RESEND = 45 * MIN
 FIVE_MIN = 5 * MIN
 FRESH = 15 * MIN  # a reading older than this is not used for alarms
 
@@ -251,8 +253,9 @@ async def send_pushover(client: httpx.AsyncClient, m, alert, kind: str) -> int:
         except Exception as e:
             db.log(m["id"], f"Pushover to {key[:5]}… failed: {e}")
     if receipts:
-        old = json.loads(alert["push_receipts"] or "[]")
-        db.update("alerts", alert["id"], push_receipts=json.dumps((old + receipts)[-20:]))
+        fresh = db.one("SELECT push_receipts FROM alerts WHERE id = ?", alert["id"])
+        old = json.loads((fresh or alert)["push_receipts"] or "[]")
+        db.update("alerts", alert["id"], push_receipts=json.dumps((old + receipts)[-20:]), push_sent_at=now())
     return len(receipts)
 
 
@@ -268,8 +271,17 @@ async def call_round(client: httpx.AsyncClient, m, alert) -> None:
         return
     db.update("alerts", alert["id"], rounds=rounds, next_call_at=now() + interval)
 
-    # Pushover repeats on its own every 60 s until acknowledged, so send it once per alert.
-    pushed = await send_pushover(client, m, alert, alert["kind"]) if rounds == 1 else 0
+    # Pushover repeats on its own every 60 s until acknowledged, so send it once per alert,
+    # then again every PUSH_RESEND because Pushover stops retrying after 50 tries.
+    pushed = 0
+    if rounds == 1:
+        pushed = await send_pushover(client, m, alert, alert["kind"])
+    elif alert["push_sent_at"] and now() - alert["push_sent_at"] >= PUSH_RESEND:
+        for receipt in json.loads(alert["push_receipts"] or "[]"):
+            await pushover.cancel(client, receipt)
+        pushed = await send_pushover(client, m, alert, alert["kind"])
+        if pushed:
+            db.log(m["id"], f"Still not confirmed. Sent a fresh Pushover alarm to {pushed} user(s).")
 
     phones = db.phones(m) if config.twilio_enabled() else []
     sids = []
