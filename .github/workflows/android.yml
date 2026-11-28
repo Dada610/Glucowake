@@ -27,6 +27,7 @@ jobs:
           if [ -n "$KEYSTORE_BASE64" ]; then
             echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
             echo "GLUCOWAKE_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+            echo "SIGNED_RELEASE=true" >> "$GITHUB_ENV"
           fi
       - name: Build APK
         env:
@@ -42,7 +43,8 @@ jobs:
           name: GlucoWake-apk
           path: ${{ runner.temp }}/GlucoWake-*.apk
       - name: Publish release (on version tags)
-        if: startsWith(github.ref, 'refs/tags/v')
+        # Only publish APKs signed with the real release key, so updates install cleanly.
+        if: startsWith(github.ref, 'refs/tags/v') && env.SIGNED_RELEASE == 'true'
         uses: softprops/action-gh-release@v2
         with:
           files: ${{ runner.temp }}/GlucoWake-*.apk

@@ -16,6 +16,12 @@ Both read the same data the Dexcom Follow app uses (Dexcom Share), with the Dexc
 >
 > GlucoWake is a community project. It is **not** FDA-cleared, **not** affiliated with or endorsed by Dexcom, and is provided **as is, with no warranty** (see [LICENSE](LICENSE) and [DISCLAIMER.md](DISCLAIMER.md)). It relies on Dexcom Share, an unofficial interface that can change or stop working at any time. **Keep Dexcom's own alerts turned on.** GlucoWake is an extra layer, not a replacement.
 
+<p align="center">
+  <img src="docs/screenshots/server-dashboard.png" width="240" alt="GlucoWake Server: list of people with their latest readings">
+  <img src="docs/screenshots/server-person.png" width="240" alt="A person's page with the latest reading, Test alert button, and settings">
+  <img src="docs/screenshots/server-alerts.png" width="240" alt="Choosing who gets alerted: Pushover and phone calls">
+</p>
+
 ---
 
 ## GlucoWake Server — Pushover alarms and phone calls
@@ -48,6 +54,11 @@ You choose how alerts arrive, per person:
 
 Full details, other hosts, and how it works: **[server/README.md](server/README.md)**.
 
+### Updating
+When a new version is released, Railway shows an **update notification** on your GlucoWake service. Open the service, review the update, and apply it when you're ready. Your people, settings, and history are kept on the server's volume and carry over. After updating, tap **🔔 Test alert** once to make sure everything still works.
+
+If you deployed some other way, redeploy from the latest `main` branch.
+
 ### How the alarms work
 - Readings are checked about every 5 minutes.
 - **Low** (default below 70 mg/dL): alerts everyone on the list at once. Pushover repeats every minute, and calls repeat every 2 minutes, until someone acknowledges. Then it waits 15 minutes and alerts again if still low. **Below 55 it alerts right away**, even during that wait.
@@ -60,7 +71,9 @@ Full details, other hosts, and how it works: **[server/README.md](server/README.
 
 ## GlucoWake for Android
 
-Download the latest APK from **[Releases](../../releases)**, or build it yourself (see below).
+**Install:** on your Android phone, download the latest `GlucoWake-v….apk` from **[Releases](../../releases/latest)** and open it. Android will ask you to allow installing apps from your browser; allow it for this install.
+
+> If you installed an earlier test build from somewhere else, uninstall it first. Updates from Releases then install over each other normally.
 
 - Rings on the **alarm** channel at your chosen volume, through silent mode and Do Not Disturb, until you tap **Stop**.
 - Low, high, and no-data alarms with repeat times; custom sound, volume, gradual increase, vibration.
@@ -73,7 +86,8 @@ After installing, open the app and complete the **Setup checklist**, especially 
 ```
 cd android
 ./gradlew assembleRelease
-# APK: android/app/build/outputs/apk/release/app-release.apk (signed with the debug key)
+# APK: android/app/build/outputs/apk/release/app-release.apk
+# Without a release keystore it's signed with your debug key, so it won't update a Releases install.
 ```
 
 ---

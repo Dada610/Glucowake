@@ -11,7 +11,7 @@
 <form method="post" action="{{ action }}" autocomplete="off">
   <div class="section" style="margin-top:0">Person</div>
   <div class="card">
-    <label class="f" for="name">Name (used in the call: “Sara is low”)</label>
+    <label class="f" for="name">Name (used in alerts: “Sara is low”)</label>
     <input id="name" type="text" name="name" value="{{ v.name }}" maxlength="60" required>
   </div>
 
@@ -64,16 +64,16 @@
       <div><label class="f" for="lo">Low alarm below</label><input id="lo" type="text" inputmode="decimal" name="low" value="{{ v.low }}"></div>
       <div><label class="f" for="lr">Repeat after (min)</label><input id="lr" type="number" name="low_repeat" min="5" max="120" value="{{ v.low_repeat }}"></div>
     </div>
-    <p class="tiny muted">Below 55 mg/dL (3.1 mmol/L) it calls right away, even during the repeat wait.</p>
+    <p class="tiny muted">Below 55 mg/dL (3.1 mmol/L) it alerts right away, even during the repeat wait.</p>
     <hr>
-    <div class="toggle"><div class="grow"><div style="font-weight:600">High alarm</div><div class="tiny muted">Also call when glucose goes high</div></div>
+    <div class="toggle"><div class="grow"><div style="font-weight:600">High alarm</div><div class="tiny muted">Also alert when glucose goes high</div></div>
       <label class="switch"><input type="checkbox" name="high_enabled" {{ "checked" if v.high_enabled }}><i></i></label></div>
     <div class="two">
       <div><label class="f" for="hi" style="margin-top:0">High alarm above</label><input id="hi" type="text" inputmode="decimal" name="high" value="{{ v.high }}"></div>
       <div><label class="f" for="hr" style="margin-top:0">Repeat after (min)</label><input id="hr" type="number" name="high_repeat" min="15" max="240" value="{{ v.high_repeat }}"></div>
     </div>
     <hr>
-    <div class="toggle"><div class="grow"><div style="font-weight:600">No-data alarm</div><div class="tiny muted">Call if readings stop (sensor, phone, or internet issue)</div></div>
+    <div class="toggle"><div class="grow"><div style="font-weight:600">No-data alarm</div><div class="tiny muted">Alert if readings stop (sensor, phone, or internet issue)</div></div>
       <label class="switch"><input type="checkbox" name="nodata_enabled" {{ "checked" if v.nodata_enabled }}><i></i></label></div>
     <label class="f" for="nd" style="margin-top:0">After no new reading for (min)</label>
     <input id="nd" type="number" name="nodata_min" min="15" max="240" value="{{ v.nodata_min }}">

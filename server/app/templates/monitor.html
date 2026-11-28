@@ -11,7 +11,7 @@
 <div class="card">
   <div class="row"><div class="kicker grow">Latest reading</div><span class="pill {{ s.pill[1] }}">● {{ s.pill[0] }}</span></div>
   <div style="margin-top:12px"><span class="big {{ s.color }}">{{ s.value }}</span><span class="unit">{{ s.unit }} {{ s.arrow }}</span></div>
-  <div class="muted small" style="margin-top:6px">{{ s.ago }} · calls below {{ fmt(m, m.low) }}{% if m.high_enabled %} and above {{ fmt(m, m.high) }}{% endif %} {{ s.unit }}</div>
+  <div class="muted small" style="margin-top:6px">{{ s.ago }} · alerts below {{ fmt(m, m.low) }}{% if m.high_enabled %} and above {{ fmt(m, m.high) }}{% endif %} {{ s.unit }}</div>
   {% if m.last_error %}<div class="small" style="color:var(--amber);margin-top:10px">{{ m.last_error }}</div>{% endif %}
   {% if s.alert %}<div class="small" style="color:#FCA5A5;margin-top:10px">Alerting now. Press 1 on the call or tap Acknowledge in Pushover to stop.</div>{% endif %}
 </div>
@@ -34,7 +34,7 @@
   <div class="small muted">
     Low: below {{ fmt(m, m.low) }} · repeat after {{ m.low_repeat }} min<br>
     High: {% if m.high_enabled %}above {{ fmt(m, m.high) }} · repeat after {{ m.high_repeat }} min{% else %}off{% endif %}<br>
-    No data: {% if m.nodata_enabled %}after {{ m.nodata_min }} min{% else %}off{% endif %}{% if phones(m) %} · calls every {{ m.call_interval }} min until someone presses 1{% endif %}
+    No data: {% if m.nodata_enabled %}after {{ m.nodata_min }} min{% else %}off{% endif %}{% if phones(m) %}<br>Calls repeat every {{ m.call_interval }} min until someone presses 1{% endif %}{% if pushover_keys(m) %}<br>Pushover repeats every minute until someone taps Acknowledge{% endif %}
   </div>
   <div style="margin-top:14px"><a class="btn" href="{{ base }}/edit">Edit settings</a></div>
 </div>
